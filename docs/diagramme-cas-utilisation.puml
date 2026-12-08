@@ -1,0 +1,51 @@
+@startuml diagramme-cas-utilisation
+title Place de marche - Cas d'utilisation
+left to right direction
+actor Visiteur
+actor Client
+actor Vendeur
+actor Administrateur
+actor "Passerelle de paiement" as Pay <<systeme externe>>
+actor Transporteur <<systeme externe>>
+Client --|> Visiteur
+
+rectangle "Systeme Place de marche" {
+  usecase "Rechercher des produits" as UC1
+  usecase "Consulter un produit" as UC2
+  usecase "S'inscrire / se connecter" as UC3
+  usecase "Gerer son panier" as UC4
+  usecase "Passer une commande" as UC5
+  usecase "Payer la commande" as UC6
+  usecase "Annuler une commande" as UC7
+  usecase "Suivre ses colis" as UC8
+  usecase "Donner un avis" as UC9
+  usecase "Ouvrir une boutique" as UC10
+  usecase "Gerer offres et stocks" as UC11
+  usecase "Traiter ses sous-commandes" as UC12
+  usecase "Creer une expedition" as UC13
+  usecase "Consulter son releve" as UC14
+  usecase "Moderer les boutiques" as UC15
+  usecase "Gerer les categories" as UC16
+  usecase "Parametrer les commissions" as UC17
+  usecase "Mettre a jour le suivi" as UC18
+}
+Visiteur --> UC1
+Visiteur --> UC2
+Visiteur --> UC3
+Client --> UC4
+Client --> UC5
+Client --> UC7
+Client --> UC8
+Client --> UC9
+UC5 ..> UC6 : <<include>>
+Vendeur --> UC10
+Vendeur --> UC11
+Vendeur --> UC12
+Vendeur --> UC13
+Vendeur --> UC14
+Administrateur --> UC15
+Administrateur --> UC16
+Administrateur --> UC17
+UC6 -- Pay
+UC18 -- Transporteur
+@enduml

@@ -1,0 +1,184 @@
+@startuml diagramme-classes
+title Place de marche multi-vendeurs - Diagramme de classes
+skinparam classAttributeIconSize 0
+
+enum Role {
+  CLIENT
+  VENDEUR
+  ADMIN
+}
+enum StatutBoutique {
+  EN_ATTENTE
+  VALIDEE
+  SUSPENDUE
+}
+enum EtatOffre {
+  NEUF
+  OCCASION
+}
+enum TypeMouvement {
+  ENTREE
+  SORTIE
+  RESERVATION
+  LIBERATION
+  AJUSTEMENT
+}
+enum StatutCommande {
+  EN_ATTENTE
+  PAYEE
+  EXPIREE
+  ANNULEE
+  LIVREE
+}
+enum StatutSousCommande {
+  EN_ATTENTE
+  PAYEE
+  EN_PREPARATION
+  EXPEDIEE
+  LIVREE
+  ANNULEE
+}
+enum StatutPaiement {
+  REUSSI
+  ECHEC
+  REMBOURSE
+}
+enum TypeEvenement {
+  PREPAREE
+  EXPEDIEE
+  EN_TRANSIT
+  LIVREE
+  ECHEC
+}
+
+class Utilisateur {
+  - id : Long
+  - nom : String
+  - email : String
+  - motDePasseHash : String
+  - telephone : String
+  - role : Role
+}
+class Boutique {
+  - id : Long
+  - nom : String
+  - description : String
+  - coordonneesReversement : String
+  - statut : StatutBoutique
+  - tauxCommission : BigDecimal
+  + valider() : void
+  + suspendre() : void
+  + reactiver() : void
+}
+class Adresse {
+  - id : Long
+  - rue : String
+  - ville : String
+  - parDefaut : boolean
+}
+class Categorie {
+  - id : Long
+  - nom : String
+  - tauxCommission : BigDecimal
+}
+class Produit {
+  - id : Long
+  - nom : String
+  - description : String
+  - marque : String
+  - attributs : Map<String,String>
+}
+class Offre {
+  - id : Long
+  - etat : EtatOffre
+  - prix : BigDecimal
+  - stockPhysique : int
+  - stockReserve : int
+  - seuilAlerte : int
+  - active : boolean
+  - version : int
+  + stockDisponible() : int
+  + reserver(qte : int) : void
+  + liberer(qte : int) : void
+  + decrementer(qte : int) : void
+}
+class MouvementStock {
+  - type : TypeMouvement
+  - quantite : int
+  - date : LocalDateTime
+}
+class Panier {
+  - id : Long
+  + ajouter(o : Offre, qte : int) : void
+  + total() : BigDecimal
+}
+class LignePanier {
+  - quantite : int
+}
+class Commande {
+  - id : Long
+  - statut : StatutCommande
+  - dateCreation : LocalDateTime
+  - total : BigDecimal
+  + recalculerStatut() : void
+}
+class SousCommande {
+  - id : Long
+  - statut : StatutSousCommande
+  + changerStatut(s : StatutSousCommande) : void
+  + sousTotal() : BigDecimal
+}
+class LigneCommande {
+  - quantite : int
+  - prixUnitaire : BigDecimal
+  - tauxCommission : BigDecimal
+  - commission : BigDecimal
+  - montantNet : BigDecimal
+  + sousTotal() : BigDecimal
+  + calculerCommission(taux : BigDecimal) : void
+}
+class Paiement {
+  - transactionId : String
+  - montant : BigDecimal
+  - statut : StatutPaiement
+}
+class Expedition {
+  - transporteur : String
+  - numeroSuivi : String
+}
+class EvenementSuivi {
+  - type : TypeEvenement
+  - date : LocalDateTime
+}
+class Avis {
+  - note : int
+  - commentaire : String
+}
+
+Utilisateur --> Role
+Utilisateur "1" -- "0..1" Boutique : possede >
+Utilisateur "1" *-- "0..*" Adresse
+Utilisateur "1" -- "0..1" Panier
+Categorie "0..1" o-- "0..*" Categorie : sous-categories
+Categorie "1" o-- "0..*" Produit
+Produit "1" -- "0..*" Offre : est vendu via >
+Boutique "1" -- "0..*" Offre : publie >
+Offre "1" *-- "0..*" MouvementStock
+Panier "1" *-- "0..*" LignePanier
+LignePanier "0..*" --> "1" Offre
+Utilisateur "1" -- "0..*" Commande : passe >
+Commande "1" *-- "1..*" SousCommande : decoupee par vendeur
+SousCommande "1" *-- "1..*" LigneCommande
+SousCommande "0..*" --> "1" Boutique
+LigneCommande "0..*" --> "1" Offre
+Commande "1" -- "0..*" Paiement
+SousCommande "1" -- "0..1" Expedition
+Expedition "1" *-- "0..*" EvenementSuivi
+LigneCommande "1" -- "0..1" Avis
+Avis "0..*" --> "1" Offre
+Boutique --> StatutBoutique
+Offre --> EtatOffre
+Commande --> StatutCommande
+SousCommande --> StatutSousCommande
+Paiement --> StatutPaiement
+@enduml
