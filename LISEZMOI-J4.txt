@@ -1,0 +1,49 @@
+JALON 4 - PERFORMANCE (a faire tourner chez vous, avec MySQL)
+
+Fichiers de ce zip (a copier dans place_de_marche, en fusionnant) :
+  src/main/java/sn/isep/marche/outils/Peuplement.java      50 vendeurs, 20 000 produits, 50 000 offres, 10 000 commandes
+  src/main/java/sn/isep/marche/outils/InjecteurCharge.java 100 threads (ExecutorService), p95 et taux d'erreur calcules en Java
+  src/main/resources/perf_avant.sql                        retire les index de performance
+  src/main/resources/perf_apres.sql                        recree les index et l'index FULLTEXT
+  docs/explain.sql                                         les EXPLAIN a joindre au rapport (avant puis apres)
+
+ATTENTION : Peuplement VIDE toutes les tables avant de remplir. Lancez-le sur une base de test
+(changez db.url dans config.properties) ou acceptez de perdre vos comptes de test (relancez Amorce ensuite).
+
+ORDRE (Git Bash, dans le dossier place_de_marche) :
+
+1) Peuplement
+   mvn -q compile exec:java -Dexec.mainClass=sn.isep.marche.outils.Peuplement
+
+2) Essai court (20 secondes) pour verifier que tout marche
+   mvn -q exec:java -Dexec.mainClass=sn.isep.marche.outils.InjecteurCharge -Dexec.args="essai 20 20 10 on on"
+
+3) EXPLAIN "APRES" (les index existent encore) : ouvrir docs/explain.sql dans MySQL Workbench,
+   executer, noter les colonnes type / key / rows de chaque requete (captures d'ecran).
+
+4) Campagne AVANT (index retires, sans pool, sans cache, sans FULLTEXT) - 5 minutes
+   mysql -u root -p < src/main/resources/perf_avant.sql
+   mvn -q exec:java -Dexec.mainClass=sn.isep.marche.outils.InjecteurCharge -Dexec.args="avant 300 100 0 off off"
+   -> ecrit docs/resultats-avant.md
+   (avant de relancer perf_apres.sql, refaire les EXPLAIN de docs/explain.sql pour avoir le plan "avant")
+
+5) Campagne APRES (index recrees, pool de 20, cache, FULLTEXT) - 5 minutes
+   mysql -u root -p < src/main/resources/perf_apres.sql
+   mvn -q exec:java -Dexec.mainClass=sn.isep.marche.outils.InjecteurCharge -Dexec.args="apres 300 100 20 on on"
+   -> ecrit docs/resultats-apres.md
+
+6) Objectifs a atteindre dans resultats-apres.md :
+   p95 recherche < 500 ms ; p95 fiche produit < 200 ms ; erreurs < 1 % ; survente = 0.
+
+Si "mysql" n'est pas reconnu dans Git Bash, ouvrez le fichier .sql dans MySQL Workbench et executez-le (eclair jaune).
+Si un objectif n'est pas atteint : ne truquez pas les chiffres ; notez-le dans le rapport avec l'analyse
+(c'est ce que demande la section Performance du rapport).
+
+COMMIT :
+   git add src/main/java/sn/isep/marche/outils src/main/resources/perf_avant.sql src/main/resources/perf_apres.sql
+   git commit -m "J4 : peuplement et injecteur de charge"
+   git add docs
+   git commit -m "J4 : plans EXPLAIN et resultats avant/apres"
+   git push
+   git tag -a J4 -m "Jalon 4 : performance"
+   git push origin J4
