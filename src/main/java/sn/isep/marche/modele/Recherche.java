@@ -1,7 +1,5 @@
 package sn.isep.marche.modele;
 
-public package sn.isep.marche.modele;
-
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,6 +44,4 @@ public final class Recherche {
                            Map<String, Map<String, Long>> facettes) {
         public int nombrePages() { return (int) Math.max(1, (total + taille - 1) / taille); }
     }
-} 
-    
-
+}

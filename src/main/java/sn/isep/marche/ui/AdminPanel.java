@@ -15,12 +15,14 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import sn.isep.marche.modele.Boutique;
 import sn.isep.marche.modele.Categorie;
+import sn.isep.marche.service.ReleveService.TableauAdmin;
 import sn.isep.marche.service.Services;
+import sn.isep.marche.util.Formats;
 
-/** Administrateur : moderation des boutiques, commissions, categories (EF-03, EF-05, RG-08). */
+/** Administrateur : moderation des boutiques, commissions, categories (EF-03, EF-05, RG-08, EF-31). */
 final class AdminPanel extends JPanel {
     private final DefaultTableModel modele = Ui.modele("N°", "Boutique", "Statut", "Taux propre");
-    private final JTable table = new JTable(modele);
+    private final JTable table = Ui.table(modele);
     private final List<Boutique> liste = new ArrayList<>();
     private final JLabel tableau = new JLabel(" ");
 
@@ -31,7 +33,7 @@ final class AdminPanel extends JPanel {
         add(new JScrollPane(table), BorderLayout.CENTER);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         actions.add(bouton("Valider", () -> agir(id -> Services.BOUTIQUES.valider(id))));
-        actions.add(bouton("Suspendre", () -> agir(id -> Services.BOUTIQUES.suspendre(id))));
+        actions.add(bouton("Suspendre", this::suspendre));
         actions.add(bouton("Reactiver", () -> agir(id -> Services.BOUTIQUES.reactiver(id))));
         actions.add(bouton("Taux de la boutique", this::tauxBoutique));
         actions.add(bouton("Nouvelle categorie", this::categorie));
@@ -44,8 +46,9 @@ final class AdminPanel extends JPanel {
     private JButton bouton(String t, Runnable r) { JButton b = new JButton(t); b.addActionListener(e -> r.run()); return b; }
 
     private void rafraichir() {
-        Ui.async(this, () -> new Object[] {Services.BOUTIQUES.lister(null)}, r -> {
+        Ui.async(this, () -> new Object[] {Services.BOUTIQUES.lister(null), Services.RELEVES.tableauAdmin()}, r -> {
             @SuppressWarnings("unchecked") List<Boutique> l = (List<Boutique>) r[0];
+            TableauAdmin t = (TableauAdmin) r[1];
             liste.clear();
             liste.addAll(l);
             modele.setRowCount(0);
@@ -53,13 +56,12 @@ final class AdminPanel extends JPanel {
                 modele.addRow(new Object[] {b.getId(), b.getNom(), b.getStatut(),
                     b.getTauxCommission() == null ? "(defaut)" : b.getTauxCommission().multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString() + " %"});
             }
-            long attente = l.stream().filter(b -> b.getStatut() == sn.isep.marche.modele.Enums.StatutBoutique.EN_ATTENTE).count();
-            tableau.setText("Boutiques a valider : " + attente);
+            tableau.setText("Boutiques a valider : " + t.boutiquesAValider() + "   |   Commissions percues : " + Formats.montant(t.commissionsPercues()));
         });
     }
 
     private Boutique choisie() {
-        int i = table.getSelectedRow();
+        int i = Ui.ligne(table);
         if (i < 0) { Ui.info(this, "Selectionnez une boutique."); return null; }
         return liste.get(i);
     }
@@ -68,6 +70,13 @@ final class AdminPanel extends JPanel {
         Boutique b = choisie();
         if (b == null) return;
         Ui.async(this, () -> { action.accept(b.getId()); return true; }, ok -> rafraichir());
+    }
+
+    private void suspendre() {
+        Boutique b = choisie();
+        if (b == null) return;
+        if (!Ui.confirmer(this, "Suspendre la boutique \"" + b.getNom() + "\" ? Toutes ses offres seront desactivees.")) return;
+        Ui.async(this, () -> { Services.BOUTIQUES.suspendre(b.getId()); return true; }, ok -> rafraichir());
     }
 
     private static BigDecimal pourcentage(String saisie) {

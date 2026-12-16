@@ -1,7 +1,7 @@
 USE place_de_marche;
 
--- Les comptes de test (admin, vendeurs, client) ne sont pas ici : leur mot de passe
--- doit etre hache par le code Java (classe Amorce, ajoutee au jalon 2).
+-- Comptes de test : mot de passe = "motdepasse123" pour tous (hash PBKDF2 genere au 1er lancement par Amorce.java)
+-- Les comptes sont crees par la classe sn.isep.marche.util.Amorce afin que le hash soit valide.
 
 INSERT INTO categorie (id, nom, parent_id, taux_commission) VALUES
  (1, 'Mode', NULL, NULL),
@@ -22,3 +22,4 @@ INSERT INTO produit_attribut (produit_id, cle, valeur) VALUES
  (1, 'couleur', 'bleu'), (1, 'taille', 'L'),
  (2, 'couleur', 'marron'), (2, 'taille', '42'),
  (3, 'couleur', 'noir'), (4, 'matiere', 'terre cuite');
+ SELECT email, role FROM place_de_marche.utilisateur;

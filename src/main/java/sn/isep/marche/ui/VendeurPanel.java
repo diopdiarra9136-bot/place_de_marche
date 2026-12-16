@@ -3,12 +3,14 @@ package sn.isep.marche.ui;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -19,14 +21,17 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import sn.isep.marche.modele.Categorie;
 import sn.isep.marche.modele.Enums.EtatOffre;
+import sn.isep.marche.modele.Enums.StatutSousCommande;
 import sn.isep.marche.modele.Enums.TypeMouvement;
 import sn.isep.marche.modele.Offre;
 import sn.isep.marche.modele.Produit;
+import sn.isep.marche.modele.Records.Releve;
 import sn.isep.marche.modele.SousCommande;
+import sn.isep.marche.service.ReleveService.TableauVendeur;
 import sn.isep.marche.service.Services;
 import sn.isep.marche.util.Formats;
 
-/** Espace vendeur : offres, stocks et preparation des sous-commandes (EF-06 a EF-08, EF-15, EF-23). Expedition et releve : jalon 3. */
+/** Espace vendeur : tableau de bord, offres et stocks, sous-commandes, releve (EF-06 a EF-08, EF-13, EF-15, EF-23, EF-25, EF-31). */
 final class VendeurPanel extends JPanel {
 
     VendeurPanel(java.awt.Component parent) {
@@ -34,8 +39,11 @@ final class VendeurPanel extends JPanel {
         JTabbedPane onglets = new JTabbedPane();
         OffresPanel offres = new OffresPanel();
         SousCommandesPanel sousCommandes = new SousCommandesPanel();
+        RelevePanel releve = new RelevePanel();
+        onglets.addTab("Tableau de bord", new TableauPanel());
         onglets.addTab("Mes offres", offres);
         onglets.addTab("Sous-commandes", sousCommandes);
+        onglets.addTab("Releve", releve);
         onglets.addChangeListener(e -> {
             if (onglets.getSelectedComponent() instanceof Main.Rafraichissable r) r.rafraichir();
         });
@@ -44,9 +52,25 @@ final class VendeurPanel extends JPanel {
 
     // ---------------------------------------------------------------
 
+    private static final class TableauPanel extends JPanel implements Main.Rafraichissable {
+        private final JLabel texte = new JLabel(" ");
+        TableauPanel() {
+            super(new FlowLayout(FlowLayout.LEFT, 16, 16));
+            add(texte);
+            rafraichir();
+        }
+        @Override public void rafraichir() {
+            Ui.async(this, () -> Services.RELEVES.tableauVendeur(), (TableauVendeur t) -> texte.setText(
+                "<html>Sous-commandes a traiter : <b>" + t.sousCommandesATraiter() + "</b><br>Offres sous le seuil d'alerte : <b>"
+                + t.offresSousSeuil() + "</b><br>Chiffre d'affaires du mois : <b>" + Formats.montant(t.chiffreAffairesMois()) + "</b></html>"));
+        }
+    }
+
+    // ---------------------------------------------------------------
+
     private static final class OffresPanel extends JPanel implements Main.Rafraichissable {
         private final DefaultTableModel modele = Ui.modele("Offre", "Produit", "Etat", "Prix", "Physique", "Reserve", "Disponible", "Seuil", "Active");
-        private final JTable table = new JTable(modele);
+        private final JTable table = Ui.table(modele);
 
         OffresPanel() {
             super(new BorderLayout(6, 6));
@@ -75,7 +99,7 @@ final class VendeurPanel extends JPanel {
         }
 
         private Long offre() {
-            int i = table.getSelectedRow();
+            int i = Ui.ligne(table);
             if (i < 0) { Ui.info(this, "Selectionnez une offre."); return null; }
             return (Long) modele.getValueAt(i, 0);
         }
@@ -129,7 +153,7 @@ final class VendeurPanel extends JPanel {
         private void activation() {
             Long id = offre();
             if (id == null) return;
-            boolean active = "oui".equals(modele.getValueAt(table.getSelectedRow(), 8));
+            boolean active = "oui".equals(modele.getValueAt(Ui.ligne(table), 8));
             Ui.async(this, () -> { Services.CATALOGUE.changerActivation(id, !active); return true; }, ok -> rafraichir());
         }
     }
@@ -138,7 +162,7 @@ final class VendeurPanel extends JPanel {
 
     private static final class SousCommandesPanel extends JPanel implements Main.Rafraichissable {
         private final DefaultTableModel modele = Ui.modele("N°", "Commande", "Statut", "Articles", "Net a reverser");
-        private final JTable table = new JTable(modele);
+        private final JTable table = Ui.table(modele);
         private final List<SousCommande> liste = new ArrayList<>();
 
         SousCommandesPanel() {
@@ -147,7 +171,11 @@ final class VendeurPanel extends JPanel {
             add(new JScrollPane(table), BorderLayout.CENTER);
             JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
             actions.add(bouton("Mettre en preparation", () -> agir(id -> Services.COMMANDES.preparer(id))));
-                    actions.add(bouton("Actualiser", this::rafraichir));
+            actions.add(bouton("Expedier", () -> agir(id -> Services.LIVRAISON.creerExpedition(id, null, null))));
+            actions.add(bouton("Faire avancer le suivi", () -> agir(id -> Services.LIVRAISON.avancerSuivi(id))));
+            actions.add(bouton("Bon de preparation", () -> document(Services.DOCUMENTS::bonPreparation)));
+            actions.add(bouton("Etiquette", () -> document(Services.DOCUMENTS::etiquette)));
+            actions.add(bouton("Actualiser", this::rafraichir));
             add(actions, BorderLayout.SOUTH);
             rafraichir();
         }
@@ -167,11 +195,60 @@ final class VendeurPanel extends JPanel {
         }
 
         private void agir(java.util.function.Consumer<Long> action) {
-            int i = table.getSelectedRow();
+            int i = Ui.ligne(table);
             if (i < 0) { Ui.info(this, "Selectionnez une sous-commande."); return; }
             long id = liste.get(i).getId();
             Ui.async(this, () -> { action.accept(id); return true; }, ok -> rafraichir());
         }
+
+        /** Construit le document hors du thread graphique, puis ouvre l'apercu avant impression. */
+        private void document(java.util.function.Function<Long, sn.isep.marche.modele.Document> fabrique) {
+            int i = Ui.ligne(table);
+            if (i < 0) { Ui.info(this, "Selectionnez une sous-commande."); return; }
+            long id = liste.get(i).getId();
+            Ui.async(this, () -> fabrique.apply(id), doc -> ApercuImpression.afficher(this, doc));
+        }
     }
 
+    // ---------------------------------------------------------------
+
+    private static final class RelevePanel extends JPanel implements Main.Rafraichissable {
+        private final JTextField debut = new JTextField(LocalDate.now().withDayOfMonth(1).toString(), 10);
+        private final JTextField fin = new JTextField(LocalDate.now().toString(), 10);
+        private final JLabel resultat = new JLabel("Choisissez une periode (AAAA-MM-JJ).");
+
+        RelevePanel() {
+            super(new FlowLayout(FlowLayout.LEFT, 8, 8));
+            add(new JLabel("Du")); add(debut); add(new JLabel("au")); add(fin);
+            JButton ok = new JButton("Calculer");
+            ok.addActionListener(e -> rafraichir());
+            JButton imprimer = new JButton("Imprimer le releve (apercu)");
+            imprimer.addActionListener(e -> {
+                LocalDate d, f;
+                try { d = date(debut); f = date(fin); } catch (sn.isep.marche.modele.MarcheException ex) { Ui.erreur(this, ex); return; }
+                Ui.async(this, () -> Services.DOCUMENTS.releve(d, f), doc -> ApercuImpression.afficher(this, doc));
+            });
+            add(ok);
+            add(imprimer);
+            add(resultat);
+        }
+
+        private static LocalDate date(JTextField champ) {
+            try {
+                return LocalDate.parse(champ.getText().trim());
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new sn.isep.marche.modele.MarcheException.DonneeInvalideException("periode",
+                    "Date invalide : ecrivez AAAA-MM-JJ (par exemple 2026-12-01).");
+            }
+        }
+
+        @Override public void rafraichir() {
+            LocalDate d, f;
+            try { d = date(debut); f = date(fin); } catch (sn.isep.marche.modele.MarcheException ex) { Ui.erreur(this, ex); return; }
+            Ui.async(this, () -> Services.RELEVES.releve(d, f),
+                (Releve r) -> resultat.setText("<html>Chiffre d'affaires brut : <b>" + Formats.montant(r.brut())
+                    + "</b> - Commissions : <b>" + Formats.montant(r.commissions()) + "</b> - Net a reverser : <b>"
+                    + Formats.montant(r.net()) + "</b></html>"));
+        }
+    }
 }

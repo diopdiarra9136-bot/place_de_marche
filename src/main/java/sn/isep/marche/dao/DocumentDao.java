@@ -1,7 +1,5 @@
 package sn.isep.marche.dao;
 
-public package sn.isep.marche.dao;
-
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -18,6 +16,4 @@ public interface DocumentDao {
      * {date, n° commande, n° sous-commande, brut, commission, net}.
      */
     List<Object[]> lignesReleve(Connection c, long boutiqueId, LocalDateTime debut, LocalDateTime fin) throws SQLException;
-}  
-    
-
+}

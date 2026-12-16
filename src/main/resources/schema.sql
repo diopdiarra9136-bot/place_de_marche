@@ -194,5 +194,3 @@ CREATE TABLE avis (
   FOREIGN KEY (client_id) REFERENCES utilisateur(id),
   FOREIGN KEY (offre_id) REFERENCES offre(id)
 ) ENGINE=InnoDB;
-
-

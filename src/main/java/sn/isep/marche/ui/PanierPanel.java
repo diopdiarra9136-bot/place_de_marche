@@ -18,18 +18,21 @@ import javax.swing.table.DefaultTableModel;
 import sn.isep.marche.modele.Commande;
 import sn.isep.marche.modele.Records.Adresse;
 import sn.isep.marche.modele.Records.LignePanier;
+import sn.isep.marche.service.PaiementService.ResultatPaiement;
 import sn.isep.marche.service.Services;
 import sn.isep.marche.util.Formats;
 
-/** Panier, adresses de livraison et validation de la commande (EF-04, EF-16, EF-17). Le paiement vient au jalon 3. */
+/** Panier, adresses de livraison, validation et paiement (EF-04, EF-16, EF-17, EF-20). */
 final class PanierPanel extends JPanel implements Main.Rafraichissable {
     private final DefaultTableModel modele = Ui.modele("Offre", "Article", "Quantite", "Prix unitaire", "Sous-total");
-    private final JTable table = new JTable(modele);
+    private final JTable table = Ui.table(modele);
     private final JLabel total = new JLabel("Total : 0 FCFA");
     private final JComboBox<Adresse> adresses = new JComboBox<>();
+    private final java.awt.Component parent;
 
     PanierPanel(java.awt.Component parent) {
         super(new BorderLayout(6, 6));
+        this.parent = parent;
         setBorder(new EmptyBorder(8, 8, 8, 8));
         add(new JScrollPane(table), BorderLayout.CENTER);
 
@@ -53,7 +56,7 @@ final class PanierPanel extends JPanel implements Main.Rafraichissable {
         JButton nouvelle = new JButton("Nouvelle adresse");
         nouvelle.addActionListener(e -> nouvelleAdresse());
         livraison.add(nouvelle);
-        JButton commander = new JButton("Valider la commande");
+        JButton commander = new JButton("Valider et payer");
         commander.addActionListener(e -> commander());
         livraison.add(commander);
 
@@ -83,7 +86,7 @@ final class PanierPanel extends JPanel implements Main.Rafraichissable {
     }
 
     private Long ligne() {
-        int i = table.getSelectedRow();
+        int i = Ui.ligne(table);
         if (i < 0) { Ui.info(this, "Selectionnez une ligne du panier."); return null; }
         return (Long) modele.getValueAt(i, 0);
     }
@@ -101,9 +104,16 @@ final class PanierPanel extends JPanel implements Main.Rafraichissable {
         Adresse a = (Adresse) adresses.getSelectedItem();
         if (a == null) { Ui.info(this, "Ajoutez d'abord une adresse de livraison."); return; }
         Ui.async(this, () -> Services.COMMANDES.validerPanier(a.id()), (Commande cmd) -> {
-            Ui.info(this, "Commande " + cmd.getId() + " creee : " + Formats.montant(cmd.getTotal())
-                + ".\nLe stock est reserve 15 minutes. Le paiement sera disponible au jalon 3.");
+            String carte = JOptionPane.showInputDialog(this,
+                "Commande " + cmd.getId() + " creee : " + Formats.montant(cmd.getTotal())
+                + "\nNumero de carte (mode test ; 4000000000000002 = carte refusee). Vous avez 15 minutes.",
+                "Paiement", JOptionPane.QUESTION_MESSAGE);
             rafraichir();
+            if (carte == null) { Ui.info(this, "Commande en attente de paiement (retrouvez-la dans \"Mes commandes\")."); return; }
+            Ui.async(this, () -> Services.PAIEMENTS.payer(cmd.getId(), carte), (ResultatPaiement p) ->
+                Ui.info(this, p.statutPaiement() == sn.isep.marche.modele.Enums.StatutPaiement.REUSSI
+                    ? "Paiement accepte. Merci pour votre commande !"
+                    : "Paiement refuse. Votre commande reste en attente ; reessayez depuis \"Mes commandes\"."));
         });
     }
 }

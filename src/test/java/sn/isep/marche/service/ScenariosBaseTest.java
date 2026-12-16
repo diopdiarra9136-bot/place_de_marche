@@ -1,6 +1,7 @@
 package sn.isep.marche.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -37,7 +38,10 @@ class ScenariosBaseTest {
     private static boolean baseDisponible;
     private static final PasserelleSimulee PASSERELLE = new PasserelleSimulee();
     private static final CommandeService COMMANDES = new CommandeService(PASSERELLE);
+    private static final PaiementService PAIEMENTS = new PaiementService(PASSERELLE);
     private static final PanierService PANIER = new PanierService();
+    private static final LivraisonService LIVRAISON = new LivraisonService(new TransporteurSimule());
+    private static final DocumentService DOCUMENTS = new DocumentService();
 
     private long offreId;
     private long adresseId;
@@ -110,9 +114,9 @@ class ScenariosBaseTest {
         }
     }
 
-    // ---- Parcours complet : panier -> commande (le paiement vient au jalon 3) ----
+    // ---- Parcours complet : panier -> commande -> paiement ----
 
-    @Test void parcoursPanierEtCommande() throws SQLException {
+    @Test void parcoursCommandeEtPaiement() throws SQLException {
         try (Connection c = ConnectionPool.getInstance().emprunter(); var st = c.createStatement()) {
             st.execute("UPDATE offre SET stock_physique = 5 WHERE id = 1");
         }
@@ -124,6 +128,11 @@ class ScenariosBaseTest {
         assertEquals(2, stock("stock_reserve"));
         assertEquals(5, stock("stock_physique"));
         assertTrue(PANIER.contenu().isEmpty(), "le panier est vide apres validation");
+
+        var res = PAIEMENTS.payer(cmd.getId(), "4242424242424242");
+        assertEquals(StatutCommande.PAYEE, res.statutCommande());
+        assertEquals(0, stock("stock_reserve"));
+        assertEquals(3, stock("stock_physique"));
     }
 
     // ---- RG-07 : deux clients, une seule unite ----
@@ -164,6 +173,36 @@ class ScenariosBaseTest {
         assertTrue(stock("stock_reserve") <= stock("stock_physique"), "jamais de survente");
     }
 
+    // ---- RG-10 : idempotence du paiement ----
+
+    @Test void confirmerDeuxFoisLeMemePaiementNAgitQuUneFois() throws SQLException {
+        seConnecter(0);
+        PANIER.ajouter(offreId, 1);
+        Commande cmd = COMMANDES.validerPanier(adresseId);
+        var tx = PASSERELLE.debiter("CMD-" + cmd.getId(), cmd.getTotal(), "4242424242424242");
+
+        var premiere = PAIEMENTS.confirmerPaiement(cmd.getId(), tx.id());
+        var seconde = PAIEMENTS.confirmerPaiement(cmd.getId(), tx.id());
+
+        assertTrue(premiere.applique());
+        assertFalse(seconde.applique(), "la seconde confirmation est ignoree");
+        assertEquals(1, PAIEMENTS.paiementsDe(cmd.getId()).size());
+        assertEquals(0, stock("stock_physique"), "le stock n'est decremente qu'une fois (1 -> 0)");
+    }
+
+    @Test void paiementRefuseLaisseLaCommandeEnAttente() {
+        seConnecter(0);
+        PANIER.ajouter(offreId, 1);
+        Commande cmd = COMMANDES.validerPanier(adresseId);
+        var res = PAIEMENTS.payer(cmd.getId(), PasserelleSimulee.CARTE_REFUSEE);
+        assertEquals(StatutCommande.EN_ATTENTE, res.statutCommande());
+        assertEquals(1, stockReserveOuEchec());
+    }
+
+    private int stockReserveOuEchec() {
+        try { return stock("stock_reserve"); } catch (SQLException e) { throw new IllegalStateException(e); }
+    }
+
     // ---- RG-06 / RG-11 : expiration et annulation ----
 
     @Test void commandeImpayeeExpireEtLibereLeStock() throws SQLException {
@@ -178,18 +217,21 @@ class ScenariosBaseTest {
         assertEquals(1, COMMANDES.expirerCommandesImpayees());
         assertEquals(0, stock("stock_reserve"));
         assertEquals(StatutCommande.EXPIREE, COMMANDES.detail(cmd.getId()).getStatut());
+        assertThrows(MarcheException.class, () -> PAIEMENTS.payer(cmd.getId(), "4242424242424242"));
     }
 
-    @Test void annulationDUneCommandeNonPayeeLibereLeStock() throws SQLException {
+    @Test void annulationDUneCommandePayeeRembourseEtRemetEnStock() throws SQLException {
         seConnecter(0);
         PANIER.ajouter(offreId, 1);
         Commande cmd = COMMANDES.validerPanier(adresseId);
-        assertEquals(1, stock("stock_reserve"));
+        PAIEMENTS.payer(cmd.getId(), "4242424242424242");
+        assertEquals(0, stock("stock_physique"));
 
         COMMANDES.annuler(cmd.getId());
-        assertEquals(0, stock("stock_reserve"), "la reservation est liberee");
-        assertEquals(1, stock("stock_physique"));
+        assertEquals(1, stock("stock_physique"), "l'unite revient en stock");
         assertEquals(StatutCommande.ANNULEE, COMMANDES.detail(cmd.getId()).getStatut());
+        assertEquals(sn.isep.marche.modele.Enums.StatutPaiement.REMBOURSE,
+            PAIEMENTS.paiementsDe(cmd.getId()).get(0).statut());
     }
 
     // ---- RG-04 : panier ----
@@ -202,5 +244,58 @@ class ScenariosBaseTest {
     @Test void onNePeutPasMettreAuPanierPlusQueLeStockDisponible() {
         seConnecter(0);
         assertThrows(sn.isep.marche.modele.MarcheException.StockInsuffisantException.class, () -> PANIER.ajouter(offreId, 2));
+    }
+
+    // ---- Module G + EF-32 : livraison, documents, avis ----
+
+    private static Utilisateur vendeur() {
+        Utilisateur u = new Utilisateur();
+        u.setId(100L);
+        u.setRole(Role.VENDEUR);
+        u.setEmail("v@t.sn");
+        return u;
+    }
+
+    @Test void factureRefuseeTantQueLaCommandeNEstPasPayee() {
+        seConnecter(0);
+        PANIER.ajouter(offreId, 1);
+        Commande cmd = COMMANDES.validerPanier(adresseId);
+        assertThrows(MarcheException.class, () -> DOCUMENTS.facture(cmd.getId()));
+    }
+
+    @Test void parcoursLivraisonDocumentsEtAvis() throws SQLException {
+        try (Connection c = ConnectionPool.getInstance().emprunter(); var st = c.createStatement()) {
+            st.execute("UPDATE offre SET stock_physique = 5 WHERE id = 1");
+        }
+        seConnecter(0);
+        PANIER.ajouter(offreId, 2);
+        Commande cmd = COMMANDES.validerPanier(adresseId);
+        PAIEMENTS.payer(cmd.getId(), "4242424242424242");
+
+        var facture = DOCUMENTS.facture(cmd.getId());                       // EF-32 : facture
+        assertEquals("FAC-" + String.format("%06d", cmd.getId()), facture.numero());
+        assertEquals(1, facture.lignes().size());
+        assertTrue(facture.totaux().get(facture.totaux().size() - 1)[1].contains("2 000"));
+        Session.ouvrir(client(clients[1]));
+        assertThrows(MarcheException.class, () -> DOCUMENTS.facture(cmd.getId()), "la facture d'un autre client est refusee");
+
+        Session.ouvrir(vendeur());
+        long sc = COMMANDES.sousCommandesVendeur(null, 0, 10).get(0).getId();
+        COMMANDES.preparer(sc);
+        assertEquals("BP-" + String.format("%06d", sc), DOCUMENTS.bonPreparation(sc).numero());
+        assertThrows(MarcheException.class, () -> DOCUMENTS.etiquette(sc), "pas d'etiquette avant l'expedition");
+        var exp = LIVRAISON.creerExpedition(sc, null, null);
+        assertEquals(exp.numeroSuivi(), DOCUMENTS.etiquette(sc).numero());
+
+        LIVRAISON.avancerSuivi(sc);                                         // EN_TRANSIT
+        LIVRAISON.avancerSuivi(sc);                                         // LIVREE
+        var releve = DOCUMENTS.releve(java.time.LocalDate.now().minusDays(1), java.time.LocalDate.now());
+        assertEquals(1, releve.lignes().size());
+
+        seConnecter(0);
+        assertEquals(StatutCommande.LIVREE, COMMANDES.detail(cmd.getId()).getStatut(), "RG-12 : toutes les sous-commandes livrees");
+        long ligne = COMMANDES.detail(cmd.getId()).getSousCommandes().get(0).getLignes().get(0).getId();
+        LIVRAISON.donnerAvis(ligne, 5, "Parfait");
+        assertThrows(MarcheException.class, () -> LIVRAISON.donnerAvis(ligne, 4, "Encore"), "RG-14 : un seul avis par ligne");
     }
 }

@@ -7,6 +7,10 @@ import java.sql.ResultSet;
 import sn.isep.marche.util.ConnectionPool;
 import sn.isep.marche.util.MotDePasse;
 
+/**
+ * Cree les comptes de test (mot de passe : motdepasse123) et un petit catalogue de demonstration.
+ * A lancer apres schema.sql et data.sql :  mvn exec:java -Dexec.mainClass=sn.isep.marche.outils.Amorce
+ */
 public final class Amorce {
     public static final String MOT_DE_PASSE = "motdepasse123";
 

@@ -1,7 +1,5 @@
 package sn.isep.marche.dao;
 
-public package sn.isep.marche.dao;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -142,6 +140,4 @@ public class RechercheDaoJdbc implements RechercheDao {
         }
         return res;
     }
-} 
-    
-
+}

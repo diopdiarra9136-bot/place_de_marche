@@ -24,7 +24,7 @@ public final class Main {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignore) { /* look par defaut */ }
+            Theme.appliquer();
             new Fenetre().setVisible(true);
         });
         // RG-06 : balayage des commandes impayees toutes les minutes
@@ -51,7 +51,10 @@ public final class Main {
             onglets.addTab("Connexion", panneauConnexion());
             onglets.addTab("Inscription", panneauInscription());
             onglets.addTab("Parcourir sans compte", new CataloguePanel(false, null));
-            setContentPane(onglets);
+            JPanel racine = new JPanel(new BorderLayout());
+            racine.add(Theme.banniere("PLACE DE MARCHE", "Achetez et vendez en toute confiance", null), BorderLayout.NORTH);
+            racine.add(onglets, BorderLayout.CENTER);
+            setContentPane(racine);
             revalidate();
         }
 
@@ -114,12 +117,15 @@ public final class Main {
                     if (onglets.getSelectedComponent() instanceof Rafraichissable r) r.rafraichir();
                 });
             }
-            JPanel haut = new JPanel(new BorderLayout());
-            haut.setBorder(new EmptyBorder(4, 8, 4, 8));
-            haut.add(new JLabel("Connecte : " + u.getNom() + " (" + u.getRole() + ")"), BorderLayout.WEST);
+            JPanel droite = new JPanel(new BorderLayout(12, 0));
+            JLabel qui = new JLabel(u.getNom() + " (" + u.getRole() + ")");
+            qui.setForeground(java.awt.Color.WHITE);
+            droite.add(qui, BorderLayout.WEST);
             JButton quitter = new JButton("Se deconnecter");
+            quitter.setBackground(Theme.ORANGE);
             quitter.addActionListener(e -> afficherConnexion());
-            haut.add(quitter, BorderLayout.EAST);
+            droite.add(quitter, BorderLayout.EAST);
+            JPanel haut = Theme.banniere("PLACE DE MARCHE", "Bienvenue, " + u.getNom(), droite);
             JPanel racine = new JPanel(new BorderLayout());
             racine.add(haut, BorderLayout.NORTH);
             racine.add(onglets, BorderLayout.CENTER);
